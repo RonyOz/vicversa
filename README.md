@@ -87,6 +87,7 @@ my-cv/                    # usually a private git repository
   catalog/*.yaml          # the single source of truth
   applications/*.yaml     # one file per CV; git history is the audit trail
   templates/<id>/         # optional: your own template
+  prep/                   # optional: interview notes, written by the agent
   out/                    # rendered PDFs
 ```
 
@@ -116,7 +117,8 @@ what gives your design the one-page guarantee. Fonts are vendored in
 `opencode.json` register it): `list_applications`, `get_application`,
 `get_catalog`, `get_status`, `validate`, `render`, `track` and
 `undo_last_event`, all returning typed data. Skills in `.claude/skills/` teach
-an agent to tailor a CV from a job posting and to keep the tracker current.
+an agent to tailor a CV from a job posting, to keep the tracker current and to
+prepare interviews with you (its notes stay in `prep/`, in your data folder).
 
 ## CLI
 
