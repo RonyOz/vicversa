@@ -3,11 +3,12 @@ import { Link, useLocation, useParams } from "react-router";
 import type { TrackingEvent } from "../../../schema.js";
 import { daysBetween } from "../../../tracking.js";
 import { useApplication, useDashboard, useUndo } from "../api.js";
+import { AgendaCard } from "../components/Agenda.js";
 import { CvPreview } from "../components/CvPreview.js";
 import { EventForm } from "../components/EventForm.js";
 import { longDate, shortDate } from "../dates.js";
 import { useI18n } from "../i18n.js";
-import { StageIcon, STAGE_KEYS, STATE_KEYS } from "../labels.js";
+import { CHANNEL_KEYS, StageIcon, STAGE_KEYS, STATE_KEYS } from "../labels.js";
 import { useToast } from "../toast.js";
 import { PageError, PageLoading } from "./states.js";
 
@@ -24,7 +25,7 @@ export function ApplicationDetail() {
   if (error) return <PageError error={error} />;
   if (!detail.data || !dashboard.data) return <PageLoading />;
 
-  const { application, timeline, summary } = detail.data;
+  const { application, timeline, summary, upcoming } = detail.data;
   const today = dashboard.data.today;
   const meta = application.metadata;
   const events = timeline ?? [];
@@ -53,7 +54,7 @@ export function ApplicationDetail() {
             {meta.company ?? name}
             {summary && <span className={`badge ${summary.state}`}>{t(STATE_KEYS[summary.state])}</span>}
           </h1>
-          <p>{meta.role}</p>
+          <p>{meta.role}{meta.channel && <span className="muted"> · {t("detail.channel", t(CHANNEL_KEYS[meta.channel]))}</span>}</p>
           <div className="links">
             {meta.url && (
               <a className="btn" href={meta.url} target="_blank" rel="noreferrer">
@@ -74,7 +75,7 @@ export function ApplicationDetail() {
             <p className="lede">
               {events.length > 0
                 ? t(
-                    "detail.since",
+                    summary?.inbound ? "detail.sinceContact" : "detail.since",
                     longDate(events[0]!.date, lang),
                     summary ? daysBetween(events[0]!.date, summary.state === "closed" ? summary.lastDate : today) : null,
                   )
@@ -114,6 +115,8 @@ export function ApplicationDetail() {
               </button>
             )}
           </section>
+
+          {summary && summary.state !== "closed" && <AgendaCard key={`agenda-${name}`} name={name} items={upcoming} today={today} />}
 
           {summary && summary.state !== "closed" && (
             <section className="card">

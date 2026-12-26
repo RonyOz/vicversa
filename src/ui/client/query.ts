@@ -4,7 +4,7 @@ import type { TrackSummary } from "../../tracking.js";
 /** One tracked application as the list shows it (GET /api/dashboard rows). */
 export type ListRow = TrackSummary & {
   events: TrackingEvent[];
-  /** Date of the first "applied" event. */
+  /** Date of the first "applied" event, or of the first contact when there is none. */
   applied: string;
   language: Language;
   url: string | null;

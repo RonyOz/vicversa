@@ -62,7 +62,7 @@ not obvious from the code, and why they were made.
 
 ## Tracking
 
-- An application's history is a list of events (`applied`, `assessment`,
+- An application's history is a list of events (`contacted`, `applied`, `assessment`,
   `interview`, `offer`, `hired`, `rejected`, `withdrawn`, plus `interaction`
   and `reopened`); state is never stored, it is derived. Without `tracking`, `metadata.date_submitted` stands
   for one `applied` event; with neither, the file is a template or draft.
@@ -73,6 +73,17 @@ not obvious from the code, and why they were made.
   a process from looking silent but is never counted as a company response.
   Events are inserted in date order (logging late is the common case) and
   future dates are refused.
+- **Who started it** is the first event: `contacted` means the company wrote
+  first (a university, a fair, a recruiter). Those processes are born answered,
+  so the funnel and the pace leave them out and count them apart.
+  `metadata.channel` optionally says how they arrived.
+- **The agenda is not history.** Dates ahead live in `upcoming`, next to
+  `tracking`: an appointment, a deadline or an expected reply. It is optional
+  and purely informative: a date that passes leaves the summary by itself and
+  stays in the detail as unconfirmed, without alerts. The latest event clears
+  what it fulfils and a closing one clears everything (undoing that event does
+  not bring them back). The no-response window counts from the last event or the
+  last scheduled date, whichever is later.
 - **Edits never re-serialize YAML.** `yaml`'s `Document.toString()` refolds
   block scalars and reflows lists in every file, so recording an event splices
   one line in at an offset taken from the parsed node ranges, and undo splices

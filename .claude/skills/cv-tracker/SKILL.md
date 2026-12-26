@@ -11,12 +11,14 @@ server** (tools `list_applications`, `get_application`, `track`,
 validates and keeps the file's formatting byte for byte.
 
 If the MCP tools are not available in this client, use the CLI equivalents:
-`pnpm cv status [app]` and `pnpm cv track <app> <stage> [--date] [--note]`.
+`pnpm cv status [app]`, `pnpm cv track <app> <stage> [--date] [--note]`,
+`pnpm cv schedule <app> <date>` and `pnpm cv resolve <app> <date> <action>`.
 
 ## Stages
 
 | User says (examples) | stage |
 |---|---|
+| "me escribieron primero", "me contactó un recruiter", "me llamaron por la universidad / la feria" (nothing sent before) | `contacted` |
 | "apliqué", "envié la hoja de vida" | `applied` |
 | "me llegó una prueba", "psicotécnica", "prueba técnica", "assessment" | `assessment` |
 | "tuve entrevista", "me llamó RH", "entrevista técnica" | `interview` |
@@ -33,8 +35,24 @@ the funnel and not a company response; it only shows the process is alive.
 closing event stays in the history, so never undo a rejection to reopen. If
 a rejected process comes back, record `reopened`, then any new stage.
 
-Only events that already happened are recorded. A scheduled future interview
-is not an event yet: say so and offer to record it when it happens.
+`contacted` is valid only as the first event. It counts the process apart from
+the applications sent. How it arrived can go in `metadata.channel` (`posting`,
+`university`, `event`, `referral`, `recruiter`), a plain edit of the YAML.
+
+`track` records only events that already happened.
+
+## Dates ahead
+
+"Tengo entrevista el martes a las 9", "me dieron hasta el viernes", "responden
+en dos semanas": call `schedule` with `kind` `appointment`, `deadline` or
+`reply`, plus `time`, `stage` and a short `note` when known. If the date comes
+from an email, show it and schedule it once the user agrees.
+
+- It happened: `track` it as usual; the scheduled date clears itself. When the
+  user only confirms it, `resolve_upcoming` with `happened`.
+- It changed: `resolve_upcoming` with `move` (`to`, `to_time`) or `cancel`.
+- The agenda is informative and optional. A past date is just unconfirmed:
+  never assume it happened, and do not ask the user to settle it.
 
 ## Recording an event
 
@@ -65,6 +83,8 @@ its numbers:
 
 - Lead with pace and the funnel **with denominators**, in the user's language:
   "30 sent: 9 still waiting, 21 no response, 0 responded".
+- Mention what is ahead (`upcoming`) if there is anything. Processes in
+  `funnel.inbound` go apart, never inside the response rate.
 - Never collapse waiting and silence into rejection. Do not say "te han
   rechazado en muchas" when most are waiting or unanswered.
 - No comparisons against market averages: there is no reliable data and it

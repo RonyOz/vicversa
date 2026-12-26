@@ -3,11 +3,11 @@ import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 import { z } from "zod";
 import {
   CATALOG_PARTS, DEFAULT_STALE_DAYS, DEFAULT_WEEKS,
-  getApplication, getCatalog, getStatus, listApplications, renderApplication, trackEvent, undoLastEvent,
-  validateApplications,
+  getApplication, getCatalog, getStatus, listApplications, renderApplication, resolveUpcoming, scheduleUpcoming, trackEvent,
+  undoLastEvent, UPCOMING_ACTIONS, validateApplications,
 } from "./ops.js";
-import { LANGUAGES, STAGES } from "./schema.js";
-import { formatFunnel, formatPace, formatTable, formatTimeline } from "./tracking-report.js";
+import { LANGUAGES, STAGES, UPCOMING_KINDS, UPCOMING_STAGES } from "./schema.js";
+import { formatAgenda, formatFunnel, formatPace, formatTable, formatTimeline } from "./tracking-report.js";
 import { localToday } from "./tracking.js";
 
 // Output schemas: what a client can rely on. Deep catalog/application data stays
@@ -19,6 +19,14 @@ const IsoDay = z.string().describe('"YYYY-MM-DD"');
 
 const TrackingEvent = z.object({ date: IsoDay, stage: Stage, note: z.string().optional() });
 
+const Upcoming = z.object({
+  date: IsoDay,
+  time: z.string().optional().describe('"HH:MM", 24 hours, the user\'s local time'),
+  kind: z.enum(UPCOMING_KINDS),
+  stage: z.enum(UPCOMING_STAGES).optional(),
+  note: z.string().optional(),
+});
+
 const TrackSummary = z.object({
   name: z.string(),
   company: z.string().optional(),
@@ -28,6 +36,8 @@ const TrackSummary = z.object({
   counts: z.record(z.string(), z.number()),
   lastDate: IsoDay,
   daysSince: z.number(),
+  inbound: z.boolean().describe("the company made the first contact"),
+  next: Upcoming.nullable().describe("nearest scheduled date from today on"),
 });
 
 const Cut = z.object({
@@ -79,8 +89,9 @@ export function createServer(): McpServer {
       instructions:
         "vicversa: one YAML catalog of professional data, many one-page CVs, plus a tracker for job " +
         "applications. Use list_applications to find an application by company or role before acting on " +
-        "it; when several match, ask the user which one. Record only events that already happened. When " +
-        "reporting status, always give the funnel with its denominators and never call waiting or silence " +
+        "it; when several match, ask the user which one. `track` records only events that already happened; " +
+        "future dates go to `schedule`, an optional, purely informative agenda: never press the user to settle " +
+        "a date that passed. When reporting status, always give the funnel with its denominators and never call waiting or silence " +
         "a rejection.",
     },
   );
@@ -132,16 +143,18 @@ export function createServer(): McpServer {
         path: z.string(),
         application: z.record(z.string(), z.unknown()),
         timeline: z.array(TrackingEvent).nullable(),
+        upcoming: z.array(Upcoming).describe("agenda in date order; past dates are unconfirmed"),
         summary: TrackSummary.nullable(),
       },
       annotations: READ_ONLY,
     },
     ({ name }) =>
       run(async () => {
-        const result = await getApplication(name, { today: localToday() });
+        const today = localToday();
+        const result = await getApplication(name, { today });
         const text =
           result.timeline && result.summary
-            ? formatTimeline(result.summary, result.timeline)
+            ? formatTimeline(result.summary, result.timeline, result.upcoming, today)
             : `${result.name} is a template or unsent draft: not tracked.`;
         return { data: { ...result }, text: `${text}\n\n${result.path}` };
       }),
@@ -173,8 +186,9 @@ export function createServer(): McpServer {
     {
       title: "Application status",
       description:
-        "Weekly application pace, the response funnel (waiting / no response / responded, with denominators) " +
-        "and every tracked application by state.",
+        "Dates ahead, weekly application pace, the response funnel (waiting / no response / responded, with " +
+        "denominators) and every tracked application by state. `funnel.inbound` counts, apart, the processes " +
+        "the company started: never add them to the response rate.",
       inputSchema: {
         stale_days: z.number().int().min(1).optional().describe(`default ${DEFAULT_STALE_DAYS}`),
         weeks: z.number().int().min(1).optional().describe(`default ${DEFAULT_WEEKS}`),
@@ -196,7 +210,9 @@ export function createServer(): McpServer {
           advancedTotal: z.number(),
           responded: z.number(),
           resolved: z.number(),
+          inbound: Outcomes.extend({ total: z.number() }),
         }),
+        upcoming: z.array(Upcoming.extend({ name: z.string(), company: z.string().nullable(), role: z.string().nullable() })),
         applications: z.array(TrackSummary),
       },
       annotations: READ_ONLY,
@@ -205,6 +221,7 @@ export function createServer(): McpServer {
       run(async () => {
         const status = await getStatus({ today: localToday(), staleDays: stale_days, weeks });
         const text = [
+          formatAgenda(status.upcoming),
           formatPace(status.pace),
           formatFunnel(status.funnel, status.staleDays),
           formatTable(status.applications),
@@ -282,12 +299,14 @@ export function createServer(): McpServer {
     {
       title: "Record application event",
       description:
-        "Records something that already happened in an application's process. Stages: applied, assessment " +
+        "Records something that already happened in an application's process. Stages: contacted (only as " +
+        "the first event: the company started it, e.g. through a university or a fair), applied, assessment " +
         "(any test), interview (any interview), offer, hired, rejected, withdrawn (candidate withdrew or " +
         "declined), interaction (any other contact from either side: a postponed interview, a follow-up; not a " +
         "stage of the funnel), reopened (only right after rejected/withdrawn/hired, when the same process comes " +
         "back; the closing event stays). Date defaults to today and cannot be in the future; late events are " +
-        "inserted in date order.",
+        "inserted in date order. The latest event also clears the scheduled dates it fulfils, and a closing " +
+        "one clears them all.",
       inputSchema: {
         name: z.string(),
         stage: Stage,
@@ -336,6 +355,69 @@ export function createServer(): McpServer {
           `✓ ${result.name}: removed ${result.removed.stage} on ${result.removed.date} ` +
           `(${result.events.length} events, now ${result.summary?.state ?? "untracked"})`;
         return { data: { ...result }, text };
+      }),
+  );
+
+  const AgendaOutput = {
+    name: z.string(),
+    item: Upcoming,
+    upcoming: z.array(Upcoming),
+    summary: TrackSummary.nullable(),
+  };
+
+  server.registerTool(
+    "schedule",
+    {
+      title: "Schedule a date",
+      description:
+        "Adds a date ahead to an open process: appointment (an interview or a live test), deadline (last day " +
+        "to do something) or reply (when an answer was promised). It never enters the history until it happens. " +
+        "`stage` is the event it would become.",
+      inputSchema: {
+        name: z.string(),
+        date: IsoDay,
+        time: Upcoming.shape.time,
+        kind: z.enum(UPCOMING_KINDS).optional().describe("default appointment"),
+        stage: z.enum(UPCOMING_STAGES).optional(),
+        note: z.string().optional().describe('one short line, e.g. "técnica, Teams, 60 min"'),
+      },
+      outputSchema: AgendaOutput,
+      annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
+    },
+    ({ name, ...options }) =>
+      run(async () => {
+        const result = await scheduleUpcoming(name, options, localToday());
+        const { item } = result;
+        return { data: { ...result }, text: `✓ ${result.name}: ${item.kind} on ${item.date}${item.time ? ` at ${item.time}` : ""}` };
+      }),
+  );
+
+  server.registerTool(
+    "resolve_upcoming",
+    {
+      title: "Settle a scheduled date",
+      description:
+        "Settles one scheduled date, found by its day (add kind or time if several share it): happened (records " +
+        "the event), move (needs `to`; the time is dropped unless `to_time` is given) or cancel (removes it).",
+      inputSchema: {
+        name: z.string(),
+        date: IsoDay,
+        action: z.enum(UPCOMING_ACTIONS),
+        to: IsoDay.optional(),
+        to_time: Upcoming.shape.time,
+        kind: z.enum(UPCOMING_KINDS).optional(),
+        time: Upcoming.shape.time,
+      },
+      outputSchema: { ...AgendaOutput, event: TrackingEvent.nullable() },
+      annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: false },
+    },
+    ({ name, to_time, ...options }) =>
+      run(async () => {
+        const result = await resolveUpcoming(name, { ...options, toTime: to_time }, localToday());
+        const what = result.event
+          ? `recorded ${result.event.stage} on ${result.event.date}`
+          : options.action === "move" ? `moved to ${options.to}` : `cancelled ${result.item.kind} on ${result.item.date}`;
+        return { data: { ...result }, text: `✓ ${result.name}: ${what}` };
       }),
   );
 

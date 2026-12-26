@@ -172,7 +172,7 @@ export function Applications() {
                 </div>
                 <TimelineTrack events={row.events} open={row.state !== "closed"} axis={axis} />
                 <div className="meta">
-                  <div>{t("apps.applied", shortDate(row.applied, lang))}</div>
+                  <div>{t(row.inbound ? "apps.contacted" : "apps.applied", shortDate(row.inbound ? row.events[0]!.date : row.applied, lang))}</div>
                   {row.state === "closed" ? (
                     <div>{t(STAGE_KEYS[row.stage]).toLowerCase()} {shortDate(row.lastDate, lang)}</div>
                   ) : (

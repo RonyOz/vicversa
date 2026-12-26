@@ -1,7 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { CvListing, Dashboard, FitEntry, getApplication, getCvDetail, getInfo } from "../../ops.js";
 import type { Explorer } from "./catalog-view.js";
-import type { Stage, TrackingEvent } from "../../schema.js";
+import type { Stage, TrackingEvent, Upcoming } from "../../schema.js";
 import type { TrackSummary } from "../../tracking.js";
 
 /** Typed calls to the panel API (src/ui/server.ts), cached by React Query. */
@@ -57,6 +57,24 @@ export const useTrack = () =>
 
 export const useUndo = () =>
   useWrite((input: { name: string }) => post<Written & { removed: TrackingEvent }>("/api/undo", input));
+
+type AgendaWritten = { name: string; item: Upcoming; upcoming: Upcoming[]; summary: TrackSummary | null };
+
+export const useSchedule = () =>
+  useWrite((input: { name: string } & Upcoming) => post<AgendaWritten>("/api/schedule", input));
+
+export interface ResolveInput {
+  name: string;
+  date: string;
+  kind: Upcoming["kind"];
+  time?: string;
+  action: "happened" | "move" | "cancel";
+  to?: string;
+  toTime?: string;
+}
+
+export const useResolve = () =>
+  useWrite((input: ResolveInput) => post<AgendaWritten & { event: TrackingEvent | null }>("/api/resolve", input));
 
 export type CvDetail = Awaited<ReturnType<typeof getCvDetail>>;
 

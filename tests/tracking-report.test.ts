@@ -34,7 +34,7 @@ test("funnel always shows its denominators", () => {
 
 const summary = (name: string, state: TrackSummary["state"], extra: Partial<TrackSummary> = {}): TrackSummary => ({
   name, company: "Acme", role: "Dev", state, stage: "applied", counts: { applied: 1 },
-  lastDate: "2026-10-01", daysSince: 3, ...extra,
+  lastDate: "2026-10-01", daysSince: 3, inbound: false, next: null, ...extra,
 });
 
 test("table groups by state and shows repeat counts", () => {

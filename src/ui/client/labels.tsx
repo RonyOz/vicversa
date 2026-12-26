@@ -1,12 +1,13 @@
 import {
-  Award, CircleSlash, ClipboardCheck, Handshake, LogOut, MessageCircle, MessagesSquare, RotateCcw, Send,
+  Award, CircleSlash, ClipboardCheck, Handshake, Inbox, LogOut, MessageCircle, MessagesSquare, RotateCcw, Send,
   type LucideIcon,
 } from "lucide-react";
-import type { Language, Stage } from "../../schema.js";
+import type { Channel, Language, Stage } from "../../schema.js";
 import type { State } from "../../tracking.js";
 import type { MessageKey } from "./i18n.js";
 
 export const STAGE_KEYS: Record<Stage, MessageKey> = {
+  contacted: "stage.contacted",
   applied: "stage.applied",
   assessment: "stage.assessment",
   interview: "stage.interview",
@@ -18,6 +19,14 @@ export const STAGE_KEYS: Record<Stage, MessageKey> = {
   reopened: "stage.reopened",
 };
 
+export const CHANNEL_KEYS: Record<Channel, MessageKey> = {
+  posting: "channel.posting",
+  university: "channel.university",
+  event: "channel.event",
+  referral: "channel.referral",
+  recruiter: "channel.recruiter",
+};
+
 export const STATE_KEYS: Record<State, MessageKey> = {
   active: "state.active",
   stale: "state.stale",
@@ -25,6 +34,7 @@ export const STATE_KEYS: Record<State, MessageKey> = {
 };
 
 export const STAGE_ICONS: Record<Stage, LucideIcon> = {
+  contacted: Inbox,
   applied: Send,
   assessment: ClipboardCheck,
   interview: MessagesSquare,

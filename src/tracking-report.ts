@@ -1,4 +1,5 @@
-import type { TrackingEvent } from "./schema.js";
+import type { TrackingEvent, Upcoming } from "./schema.js";
+import type { AgendaEntry } from "./ops.js";
 import { daysBetween, REACH, type Funnel, type Pace, type State, type TrackSummary } from "./tracking.js";
 
 const MONTHS = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"];
@@ -36,7 +37,21 @@ export function formatFunnel(f: Funnel, staleDays: number): string {
       .map(([outcome, count]) => `${count} ${outcome}`);
     if (parts.length > 0) lines.push(`          · reached ${reach}: ${parts.join(", ")}`);
   }
+  const { total, ...outcomes } = f.inbound;
+  if (total > 0) {
+    const parts = Object.entries(outcomes).filter(([, count]) => count > 0).map(([outcome, count]) => `${count} ${outcome}`);
+    lines.push(`plus ${total} where the company made the first contact, not counted above: ${parts.join(", ")}`);
+  }
   return lines.join("\n");
+}
+
+const describeUpcoming = (item: Upcoming) =>
+  [item.date, item.time, item.kind, item.stage, item.note].filter(Boolean).join("  ");
+
+/** Dates ahead across every open process. */
+export function formatAgenda(entries: readonly AgendaEntry[]): string {
+  if (entries.length === 0) return "Nothing scheduled.";
+  return ["Upcoming", ...entries.map((e) => `  ${describeUpcoming(e)}  (${e.company ?? e.name})`)].join("\n");
 }
 
 const STATE_TITLES: Record<State, string> = { active: "Active", stale: "No response", closed: "Closed" };
@@ -66,7 +81,12 @@ export function formatTable(summaries: TrackSummary[]): string {
   return blocks.join("\n\n");
 }
 
-export function formatTimeline(summary: TrackSummary, events: readonly TrackingEvent[]): string {
+export function formatTimeline(
+  summary: TrackSummary,
+  events: readonly TrackingEvent[],
+  upcoming: readonly Upcoming[] = [],
+  today?: string,
+): string {
   const title = [summary.company, summary.role].filter(Boolean).join(" — ");
   const stageWidth = Math.max(...events.map((event) => event.stage.length));
   const noteWidth = Math.max(0, ...events.map((event) => (event.note ?? "").length));
@@ -75,6 +95,9 @@ export function formatTimeline(summary: TrackSummary, events: readonly TrackingE
     const gap = i === 0 ? "" : `+${daysBetween(events[i - 1]!.date, event.date)}d`;
     lines.push(`  ${event.date}  ${event.stage.padEnd(stageWidth)}  ${(event.note ?? "").padEnd(noteWidth)}  ${gap}`.trimEnd());
   });
+  for (const item of upcoming) {
+    lines.push(`  ${today && item.date < today ? "unconfirmed" : "upcoming"}: ${describeUpcoming(item)}`);
+  }
   lines.push(`  ${summary.state} · ${summary.daysSince} days since last event`);
   return lines.join("\n");
 }

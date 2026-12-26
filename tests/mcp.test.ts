@@ -26,7 +26,7 @@ test("exposes every tool with honest annotations", async () => {
   const byName = new Map(tools.map((tool) => [tool.name, tool]));
   assert.deepEqual(
     [...byName.keys()].sort(),
-    ["get_application", "get_catalog", "get_status", "list_applications", "render", "track", "undo_last_event", "validate"],
+    ["get_application", "get_catalog", "get_status", "list_applications", "render", "resolve_upcoming", "schedule", "track", "undo_last_event", "validate"],
   );
   assert.equal(byName.get("undo_last_event")!.annotations?.destructiveHint, true);
   for (const name of ["get_application", "get_catalog", "get_status", "list_applications", "validate"]) {
@@ -92,7 +92,28 @@ test("track records an event on a scratch copy", async () => {
     const undo = await client.callTool({ name: "undo_last_event", arguments: { name: "zz-mcp-test" } });
     assert.notEqual(undo.isError, true, text(undo));
     assert.equal(data(undo).removed.stage, "rejected");
-    assert.equal(data(undo).summary.state, "active");
+    assert.notEqual(data(undo).summary.state, "closed"); // active or stale: it depends on the real date
+  } finally {
+    rmSync(scratch, { force: true });
+  }
+});
+
+test("schedule and resolve_upcoming keep the agenda out of the history", async () => {
+  const scratch = join(APPS, "zz-mcp-agenda.yaml");
+  copyFileSync(join(APPS, "2026-10-contoso-backend-engineer.yaml"), scratch);
+  try {
+    const name = "zz-mcp-agenda";
+    const added = await client.callTool({ name: "schedule", arguments: { name, date: "2099-01-05", time: "09:00", stage: "interview" } });
+    assert.notEqual(added.isError, true, text(added));
+    const seen = await client.callTool({ name: "get_application", arguments: { name } });
+    assert.equal(data(seen).timeline.length, 1);
+    assert.equal(data(seen).summary.next.date, "2099-01-05");
+    assert.match(text(seen), /upcoming: 2099-01-05  09:00/);
+    const early = await client.callTool({ name: "resolve_upcoming", arguments: { name, date: "2099-01-05", action: "happened" } });
+    assert.equal(early.isError, true);
+    const gone = await client.callTool({ name: "resolve_upcoming", arguments: { name, date: "2099-01-05", action: "cancel" } });
+    assert.notEqual(gone.isError, true, text(gone));
+    assert.deepEqual(data(gone).upcoming, []);
   } finally {
     rmSync(scratch, { force: true });
   }

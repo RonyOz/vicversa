@@ -2,14 +2,14 @@ import { createServer, type IncomingMessage, type Server, type ServerResponse } 
 import { resolve } from "node:path";
 import {
   DEFAULT_STALE_DAYS, DEFAULT_WEEKS, getApplication, getCatalogExplorer, getCvDetail, getCvHtml, getCvList, getDashboard,
-  getFit, getInfo, trackEvent, undoLastEvent,
+  getFit, getInfo, resolveUpcoming, scheduleUpcoming, trackEvent, undoLastEvent,
 } from "../ops.js";
 import { localToday } from "../tracking.js";
 
 /**
  * The panel: a JSON API over src/ops.ts under /api, and the React app (served
  * by Vite in middleware mode) for everything else. One process, localhost only.
- * The YAML files stay the source of truth; the only writes are track and undo.
+ * The YAML files stay the source of truth; the only writes are tracking ones.
  */
 
 const CLIENT_ROOT = resolve(import.meta.dirname, "client");
@@ -74,6 +74,20 @@ async function api(request: IncomingMessage, response: ServerResponse, today: st
     if (method === "POST" && path === "/api/undo") {
       const body = await readJson(request);
       return send(response, 200, await undoLastEvent(String(body["name"] ?? ""), today));
+    }
+    if (method === "POST" && path === "/api/schedule") {
+      const body = await readJson(request);
+      const { date, time, kind, stage, note } = body;
+      const item = { date: String(date ?? ""), time: text(time), kind: text(kind), stage: text(stage), note: text(note) };
+      return send(response, 200, await scheduleUpcoming(String(body["name"] ?? ""), item, today));
+    }
+    if (method === "POST" && path === "/api/resolve") {
+      const body = await readJson(request);
+      const options = {
+        date: String(body["date"] ?? ""), kind: text(body["kind"]), time: text(body["time"]),
+        action: String(body["action"] ?? ""), to: text(body["to"]), toTime: text(body["toTime"]),
+      };
+      return send(response, 200, await resolveUpcoming(String(body["name"] ?? ""), options, today));
     }
     return send(response, 404, { error: `No API route ${method} ${path}` });
   } catch (error) {

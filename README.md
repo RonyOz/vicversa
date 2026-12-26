@@ -128,6 +128,8 @@ pnpm cv render <application>        # one PDF into <data>/out/ (--force to write
 pnpm cv validate [application…]     # does every CV fit on one page?
 pnpm cv status [application]        # pace, funnel, applications by state / one timeline
 pnpm cv track <application> <stage> [--date YYYY-MM-DD] [--note TEXT]
+pnpm cv schedule <application> <YYYY-MM-DD> [--time HH:MM] [--kind appointment|deadline|reply] [--stage STAGE] [--note TEXT]
+pnpm cv resolve <application> <YYYY-MM-DD> happened|move|cancel [--to YYYY-MM-DD]
 pnpm test                           # unit and integration tests, on the demo
 pnpm brand                          # regenerate README images from the demo
 ```

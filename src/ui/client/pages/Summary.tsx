@@ -1,5 +1,6 @@
 import { Link } from "react-router";
 import { useDashboard } from "../api.js";
+import { UpcomingCard } from "../components/Agenda.js";
 import { FunnelCard, Kpis, PaceCard } from "../components/charts.js";
 import { longDate, shortDate } from "../dates.js";
 import { useI18n } from "../i18n.js";
@@ -27,6 +28,7 @@ export function Summary() {
         </div>
       </header>
       <div className="stack">
+        <UpcomingCard entries={data.upcoming} today={data.today} />
         <Kpis data={data} />
         <FunnelCard data={data} />
         <div className="grid-2">

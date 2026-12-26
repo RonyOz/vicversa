@@ -7,10 +7,14 @@ import { buildHtml } from "./html.js";
 import { pick } from "./i18n.js";
 import { renderPdf, withSharedBrowser } from "./render.js";
 import { resolveDocument } from "./resolve.js";
-import type { Application, Language, Stage, TrackingEvent } from "./schema.js";
-import { recordEvent, removeLastEvent } from "./tracking-file.js";
 import {
-  funnel, pace, parseStage, summarize, timeline,
+  Upcoming, type Application, type Language, type Stage, type TrackingEvent, type UpcomingKind,
+} from "./schema.js";
+import {
+  addEventToText, addUpcomingToText, editFile, recordEvent, removeLastEvent, removeUpcomingFromText,
+} from "./tracking-file.js";
+import {
+  agenda, funnel, pace, parseStage, summarize, timeline,
   type Funnel, type Pace, type State, type TrackSummary,
 } from "./tracking.js";
 import { piecesOf, usageIndex, type AppPieces, type UsageIndex } from "./usage.js";
@@ -114,6 +118,8 @@ export async function getApplication(
   path: string;
   application: Application;
   timeline: TrackingEvent[] | null;
+  /** The agenda in date order; past dates are simply unconfirmed. */
+  upcoming: Upcoming[];
   summary: TrackSummary | null;
 }> {
   const name = await findApplication(input);
@@ -123,6 +129,7 @@ export async function getApplication(
     path: applicationPath(name),
     application,
     timeline: timeline(application),
+    upcoming: agenda(application),
     summary: summarize(name, application, options.today, options.staleDays ?? DEFAULT_STALE_DAYS),
   };
 }
@@ -169,11 +176,16 @@ export async function getCatalog(
   return result;
 }
 
+/** One agenda entry with the process it belongs to. */
+export type AgendaEntry = Upcoming & { name: string; company: string | null; role: string | null };
+
 export interface Status {
   today: string;
   staleDays: number;
   pace: Pace;
   funnel: Funnel;
+  /** Dates from today on across open processes, soonest first. Past ones just drop out. */
+  upcoming: AgendaEntry[];
   /** Tracked applications, most recently moved first. */
   applications: TrackSummary[];
 }
@@ -192,11 +204,21 @@ export interface Dashboard extends Status {
 export async function getDashboard(options: { today: string; staleDays?: number; weeks?: number }): Promise<Dashboard> {
   const staleDays = options.staleDays ?? DEFAULT_STALE_DAYS;
   const rows: Dashboard["rows"] = [];
+  const upcoming: AgendaEntry[] = [];
+  const agendas = new Map<string, Upcoming[]>();
   for (const name of await applicationNames()) {
     const app = await loadApplication(name);
     const events = timeline(app);
     const summary = summarize(name, app, options.today, staleDays);
     if (!events || !summary) continue;
+    const items = agenda(app);
+    agendas.set(name, items);
+    if (summary.state !== "closed") {
+      for (const item of items) {
+        if (item.date < options.today) continue;
+        upcoming.push({ ...item, name, company: summary.company ?? null, role: summary.role ?? null });
+      }
+    }
     rows.push({
       ...summary,
       events,
@@ -206,12 +228,14 @@ export async function getDashboard(options: { today: string; staleDays?: number;
     });
   }
   rows.sort((a, b) => a.daysSince - b.daysSince);
+  upcoming.sort((a, b) => a.date.localeCompare(b.date) || (a.time ?? "").localeCompare(b.time ?? ""));
   const timelines = rows.map((row) => row.events);
   return {
     today: options.today,
     staleDays,
     pace: pace(timelines, options.today, options.weeks ?? DEFAULT_WEEKS),
-    funnel: funnel(timelines, options.today, staleDays),
+    funnel: funnel(timelines, options.today, staleDays, rows.map((row) => agendas.get(row.name) ?? [])),
+    upcoming,
     applications: rows.map(({ events, applied, language, url, ...summary }) => summary),
     rows,
   };
@@ -321,6 +345,93 @@ export async function undoLastEvent(
     const { removed, events } = await removeLastEvent(applicationPath(name));
     const summary = summarize(name, await loadApplication(name), today, DEFAULT_STALE_DAYS);
     return { name, removed, events, summary };
+  });
+}
+
+type AgendaResult = { name: string; upcoming: Upcoming[]; summary: TrackSummary | null };
+
+async function agendaResult(name: string, today: string): Promise<AgendaResult> {
+  const app = await loadApplication(name);
+  return { name, upcoming: agenda(app), summary: summarize(name, app, today, DEFAULT_STALE_DAYS) };
+}
+
+function parseUpcoming(input: Record<string, unknown>): Upcoming {
+  const parsed = Upcoming.safeParse(input);
+  if (!parsed.success) {
+    throw new Error(parsed.error.issues.map((issue) => `${issue.path.join(".")}: ${issue.message}`).join("; "));
+  }
+  return parsed.data;
+}
+
+/** Drops keys without a value, so YAML and Zod never see an empty string. */
+const present = (input: Record<string, string | undefined>) =>
+  Object.fromEntries(Object.entries(input).filter(([, value]) => value !== undefined && value !== ""));
+
+/** Adds a future date to an open process. */
+export async function scheduleUpcoming(
+  input: string,
+  options: { date: string; time?: string; kind?: string; stage?: string; note?: string },
+  today: string,
+): Promise<AgendaResult & { item: Upcoming }> {
+  const { date, time, kind, stage, note } = options;
+  const item = parseUpcoming({ kind: "appointment", ...present({ date, time, kind, stage, note }) });
+  const name = await findApplication(input);
+  return exclusiveWrite(async () => {
+    await editFile(applicationPath(name), (text, file) => addUpcomingToText(text, item, today, file));
+    return { ...(await agendaResult(name, today)), item };
+  });
+}
+
+export const UPCOMING_ACTIONS = ["happened", "move", "cancel"] as const;
+
+/**
+ * Settles one agenda entry, found by its date (and kind or time when several
+ * share it). "happened" turns it into an event, "move" keeps everything but
+ * the date and time, "cancel" just removes it.
+ */
+export async function resolveUpcoming(
+  input: string,
+  options: { date: string; kind?: string; time?: string; action: string; to?: string; toTime?: string },
+  today: string,
+): Promise<AgendaResult & { item: Upcoming; event: TrackingEvent | null }> {
+  const { action } = options;
+  if (!(UPCOMING_ACTIONS as readonly string[]).includes(action)) {
+    throw new Error(`Unknown action "${action}". Valid actions: ${UPCOMING_ACTIONS.join(", ")}`);
+  }
+  const name = await findApplication(input);
+  return exclusiveWrite(async () => {
+    const found = agenda(await loadApplication(name)).filter(
+      (u) =>
+        u.date === options.date &&
+        (!options.kind || u.kind === (options.kind as UpcomingKind)) &&
+        (!options.time || u.time === options.time),
+    );
+    if (found.length === 0) throw new Error(`Nothing is scheduled on ${options.date} for ${name}.`);
+    if (found.length > 1) {
+      throw new Error(`Several dates match on ${options.date}: ${found.map((u) => `${u.kind} ${u.time ?? ""}`.trim()).join(", ")}. Say which kind or time.`);
+    }
+    const item = found[0]!;
+    const same = (u: Upcoming) => u.date === item.date && u.kind === item.kind && u.time === item.time;
+    let event: TrackingEvent | null = null;
+
+    if (action === "happened") {
+      if (item.kind === "appointment" && item.date > today) throw new Error(`${item.date} has not happened yet (today is ${today}).`);
+      event = {
+        date: item.date < today ? item.date : today,
+        stage: item.stage ?? "interaction",
+        ...(item.note !== undefined ? { note: item.note } : {}),
+      };
+    }
+    const moved =
+      action === "move" ? parseUpcoming({ ...item, time: undefined, ...present({ date: options.to, time: options.toTime }) }) : null;
+    if (moved && !options.to) throw new Error("Moving needs the new date.");
+
+    await editFile(applicationPath(name), (text, file) => {
+      const without = removeUpcomingFromText(text, same, file);
+      if (event) return addEventToText(without, event, today, file).text;
+      return moved ? addUpcomingToText(without, moved, today, file) : without;
+    });
+    return { ...(await agendaResult(name, today)), item, event };
   });
 }
 

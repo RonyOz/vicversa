@@ -154,7 +154,7 @@ export const IsoDate = z
   }, "not a real calendar date");
 
 export const STAGES = [
-  "applied", "assessment", "interview", "offer", "hired", "rejected", "withdrawn", "interaction", "reopened",
+  "contacted", "applied", "assessment", "interview", "offer", "hired", "rejected", "withdrawn", "interaction", "reopened",
 ] as const;
 export type Stage = (typeof STAGES)[number];
 
@@ -189,6 +189,9 @@ export function trackingProblem(events: readonly TrackingEvent[]): string | null
   for (let i = 0; i < events.length; i++) {
     const event = events[i]!;
     const next = events[i + 1];
+    if (event.stage === "contacted" && i > 0) {
+      return `contacted on ${event.date} can only be the first event: it means the company started the process`;
+    }
     if (TERMINAL_STAGES.includes(event.stage) && next && next.stage !== "reopened") {
       return `nothing but reopened can follow a terminal stage: ${next.stage} on ${next.date} comes after ${event.stage} on ${event.date}`;
     }
@@ -212,6 +215,33 @@ export const Tracking = z
     if (problem) ctx.addIssue({ code: "custom", message: problem });
   });
 
+/** What a future date is: a meeting, the last day to do something, or when an answer was promised. */
+export const UPCOMING_KINDS = ["appointment", "deadline", "reply"] as const;
+export type UpcomingKind = (typeof UPCOMING_KINDS)[number];
+/** Stages that can be scheduled. */
+export const UPCOMING_STAGES = ["assessment", "interview"] as const;
+export type UpcomingStage = (typeof UPCOMING_STAGES)[number];
+
+export const ClockTime = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, 'time must be "HH:MM", 24 hours');
+
+/**
+ * A date that has not happened. It lives outside `tracking` so the history
+ * only ever holds facts: interviews get cancelled.
+ */
+export const Upcoming = z.object({
+  date: IsoDate,
+  time: ClockTime.optional(),
+  kind: z.enum(UPCOMING_KINDS),
+  /** The event it becomes if it happens. */
+  stage: z.enum(UPCOMING_STAGES).optional(),
+  note: z.string().optional(),
+});
+export type Upcoming = z.infer<typeof Upcoming>;
+
+/** How a process came about, when it was not a posting the candidate found. */
+export const CHANNELS = ["posting", "university", "event", "referral", "recruiter"] as const;
+export type Channel = (typeof CHANNELS)[number];
+
 export const Application = z.object({
   metadata: z.object({
     company: z.string().optional(),
@@ -219,6 +249,7 @@ export const Application = z.object({
     url: z.url().optional(),
     date_submitted: z.string().optional(),
     language: z.enum(LANGUAGES),
+    channel: z.enum(CHANNELS).optional(),
     notes: z.string().optional(),
   }),
   content: z.object({
@@ -242,5 +273,7 @@ export const Application = z.object({
   }),
   /** Optional. Without it, `metadata.date_submitted` implies one "applied" event. */
   tracking: Tracking.optional(),
+  /** Optional agenda, any order. Purely informative: nothing requires resolving it. */
+  upcoming: z.array(Upcoming).optional(),
 });
 export type Application = z.infer<typeof Application>;

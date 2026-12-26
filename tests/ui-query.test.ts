@@ -13,6 +13,8 @@ const row = (name: string, extra: Partial<ListRow>): ListRow => ({
   counts: { applied: 1 },
   lastDate: "2026-10-01",
   daysSince: 5,
+  inbound: false,
+  next: null,
   events: [{ date: "2026-10-01", stage: "applied" }],
   applied: "2026-10-01",
   language: "es",

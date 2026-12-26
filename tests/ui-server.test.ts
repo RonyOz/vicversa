@@ -118,3 +118,17 @@ test("GET /api/fit measures every CV once and then serves the cache", async () =
   assert.ok(Date.now() - started < 500, "second call should be cached");
   assert.deepEqual(second, first);
 });
+
+test("POST /api/schedule and /api/resolve feed the dashboard's agenda", async () => {
+  await withScratch("zz-ui-agenda", async () => {
+    const name = "zz-ui-agenda";
+    // The form sends empty strings for the optional fields.
+    const added = await postJson("/api/schedule", { name, date: "2026-10-20", time: "", kind: "appointment", stage: "interview", note: "" });
+    assert.equal(added.status, 200);
+    const { upcoming } = await (await fetch(`${base}/api/dashboard`)).json();
+    assert.ok(upcoming.some((u: { name: string; date: string }) => u.name === name && u.date === "2026-10-20"));
+    const moved = await postJson("/api/resolve", { name, date: "2026-10-20", kind: "appointment", action: "move", to: "2026-10-21", toTime: "10:30" });
+    assert.equal((await moved.json()).upcoming[0].time, "10:30");
+    assert.equal((await postJson("/api/schedule", { name, date: "2026-10-01" })).status, 400);
+  });
+});

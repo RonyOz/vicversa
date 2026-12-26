@@ -7,6 +7,7 @@ import { useI18n } from "../i18n.js";
  * A date picker that opens where you are working, not on today: on the month
  * of the selected date. Marks the days that already have events, blocks the
  * future, and offers one-click shortcuts including the last event's day.
+ * With `future` it is the other way round: it schedules, so the past is blocked.
  */
 export function DatePicker({
   value,
@@ -14,12 +15,14 @@ export function DatePicker({
   today,
   eventDates,
   lastEvent,
+  future = false,
 }: {
   value: string;
   onChange: (date: string) => void;
   today: string;
   eventDates: readonly string[];
   lastEvent: string | null;
+  future?: boolean;
 }) {
   const { t, lang } = useI18n();
   const [open, setOpen] = useState(false);
@@ -47,7 +50,7 @@ export function DatePicker({
     setOpen(false);
   };
   const [year, monthNumber] = month.split("-").map(Number) as [number, number];
-  const atCurrentMonth = month >= today.slice(0, 7);
+  const thisMonth = today.slice(0, 7);
 
   return (
     <div className="datepick" ref={root}>
@@ -58,13 +61,13 @@ export function DatePicker({
       {open && (
         <div className="pop" role="dialog" aria-label={t("date.pick")}>
           <div className="head">
-            <button type="button" onClick={() => setMonth(shiftMonth(month, -1))} aria-label={t("date.prev")}>
+            <button type="button" onClick={() => setMonth(shiftMonth(month, -1))} disabled={future && month <= thisMonth} aria-label={t("date.prev")}>
               <ChevronLeft size={18} />
             </button>
             <span>
               {monthNames(lang)[monthNumber - 1]} {year}
             </span>
-            <button type="button" onClick={() => setMonth(shiftMonth(month, 1))} disabled={atCurrentMonth} aria-label={t("date.next")}>
+            <button type="button" onClick={() => setMonth(shiftMonth(month, 1))} disabled={!future && month >= thisMonth} aria-label={t("date.next")}>
               <ChevronRight size={18} />
             </button>
           </div>
@@ -80,7 +83,7 @@ export function DatePicker({
                       {date && (
                         <button
                           type="button"
-                          disabled={date > today}
+                          disabled={future ? date < today : date > today}
                           onClick={() => pick(date)}
                           className={[
                             date === value && "selected",
@@ -99,13 +102,13 @@ export function DatePicker({
               ))}
             </tbody>
           </table>
-          <div className="quick">
+          {!future && <div className="quick">
             {quickDates(today, lastEvent).map((q) => (
               <button type="button" key={q.key} className={`chip${q.date === value ? " on" : ""}`} onClick={() => pick(q.date)}>
                 {t(q.key)}
               </button>
             ))}
-          </div>
+          </div>}
         </div>
       )}
     </div>

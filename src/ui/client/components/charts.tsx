@@ -94,6 +94,7 @@ export function FunnelCard({ data }: { data: Dashboard }) {
         ))}
       </div>
       {reached.length > 0 && <p className="note">{t("funnel.reached", reached.join(", "))}</p>}
+      {f.inbound.total > 0 && <p className="note">{t("funnel.inbound", f.inbound.total, f.inbound.ongoing)}</p>}
     </section>
   );
 }
@@ -105,7 +106,7 @@ export function FunnelCard({ data }: { data: Dashboard }) {
 export function PaceCard({ data }: { data: Dashboard }) {
   const { t, lang } = useI18n();
   const [view, setView] = useState({ page: 0, enter: "" });
-  const timelines = data.rows.map((r) => r.events);
+  const timelines = data.rows.filter((r) => !r.inbound).map((r) => r.events); // same rule as the pace average
   const size = data.pace.weeks.length;
   const pages = calendarPages(timelines, data.today, size);
   const page = Math.min(view.page, pages);

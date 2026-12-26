@@ -29,7 +29,7 @@ test("daysBetween counts calendar days", () => {
 
 test("parseStage rejects unknown stages with the valid list", () => {
   assert.equal(parseStage("interview"), "interview");
-  assert.throws(() => parseStage("ghosted"), /Valid stages: applied, assessment/);
+  assert.throws(() => parseStage("ghosted"), /Valid stages: contacted, applied, assessment/);
 });
 
 test("timeline: explicit, implicit from date_submitted, or template", () => {
@@ -55,7 +55,7 @@ test("summarize: closed, current stage, counts, days since", () => {
   const a = app({ tracking: [ev("2026-10-01", "applied"), ev("2026-10-03", "interview"), ev("2026-10-05", "interview")] });
   assert.deepEqual(summarize("a", a, "2026-10-10", 21), {
     name: "a", company: "Acme", role: "Dev", state: "active", stage: "interview",
-    counts: { applied: 1, interview: 2 }, lastDate: "2026-10-05", daysSince: 5,
+    counts: { applied: 1, interview: 2 }, lastDate: "2026-10-05", daysSince: 5, inbound: false, next: null,
   });
   const closed = app({ tracking: [ev("2026-10-01", "applied"), ev("2026-10-02", "rejected")] });
   assert.equal(summarize("c", closed, "2027-01-01", 21)?.state, "closed");

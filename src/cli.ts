@@ -1,9 +1,10 @@
 import { parseArgs } from "node:util";
 import { loadCatalog } from "./catalog.js";
 import {
-  applicationNames, getApplication, getStatus, renderApplication, trackEvent, validateApplications,
+  applicationNames, getApplication, getStatus, renderApplication, resolveUpcoming, scheduleUpcoming, trackEvent,
+  validateApplications,
 } from "./ops.js";
-import { formatFunnel, formatPace, formatTable, formatTimeline } from "./tracking-report.js";
+import { formatAgenda, formatFunnel, formatPace, formatTable, formatTimeline } from "./tracking-report.js";
 import { localToday } from "./tracking.js";
 
 /**
@@ -95,16 +96,17 @@ async function cmdStatus(args: string[]) {
   const today = localToday();
 
   if (positionals[0]) {
-    const { name, timeline, summary } = await getApplication(positionals[0], { today, staleDays });
+    const { name, timeline, upcoming, summary } = await getApplication(positionals[0], { today, staleDays });
     if (!timeline || !summary) {
       console.log(`${name} is a template or unsent draft: not tracked.`);
       return;
     }
-    console.log(formatTimeline(summary, timeline));
+    console.log(formatTimeline(summary, timeline, upcoming, today));
     return;
   }
 
   const status = await getStatus({ today, staleDays, weeks });
+  if (status.upcoming.length > 0) console.log(`${formatAgenda(status.upcoming)}\n`);
   console.log(formatPace(status.pace));
   console.log("");
   console.log(formatFunnel(status.funnel, staleDays));
@@ -129,6 +131,38 @@ async function cmdTrack(args: string[]) {
   );
 }
 
+async function cmdSchedule(args: string[]) {
+  const { values, positionals } = parseArgs({
+    args,
+    options: { time: { type: "string" }, kind: { type: "string" }, stage: { type: "string" }, note: { type: "string" } },
+    allowPositionals: true,
+  });
+  const [input, date] = positionals;
+  if (!input || !date) {
+    throw new Error("Usage: cv schedule <application> <YYYY-MM-DD> [--time HH:MM] [--kind KIND] [--stage STAGE] [--note TEXT]");
+  }
+  const { name, item } = await scheduleUpcoming(input, { date, ...values }, localToday());
+  console.log(`  ✓ ${name}: ${item.kind} on ${item.date}${item.time ? ` at ${item.time}` : ""}`);
+}
+
+async function cmdResolve(args: string[]) {
+  const { values, positionals } = parseArgs({
+    args,
+    options: { kind: { type: "string" }, time: { type: "string" }, to: { type: "string" }, "to-time": { type: "string" } },
+    allowPositionals: true,
+  });
+  const [input, date, action] = positionals;
+  if (!input || !date || !action) {
+    throw new Error("Usage: cv resolve <application> <YYYY-MM-DD> happened|move|cancel [--to YYYY-MM-DD] [--to-time HH:MM] [--kind KIND] [--time HH:MM]");
+  }
+  const { name, event } = await resolveUpcoming(
+    input,
+    { date, action, kind: values.kind, time: values.time, to: values.to, toTime: values["to-time"] },
+    localToday(),
+  );
+  console.log(`  ✓ ${name}: ${event ? `recorded ${event.stage} on ${event.date}` : action === "move" ? `moved to ${values.to}` : "cancelled"}`);
+}
+
 const USAGE = `vicversa - one catalog, many CVs
 
   cv render <application> [--out FILE] [--html] [--force]
@@ -136,8 +170,11 @@ const USAGE = `vicversa - one catalog, many CVs
   cv list
   cv status [application] [--stale-days N] [--weeks W]
   cv track <application> <stage> [--date YYYY-MM-DD] [--note TEXT]
+  cv schedule <application> <YYYY-MM-DD> [--time HH:MM] [--kind KIND] [--stage STAGE] [--note TEXT]
+  cv resolve <application> <YYYY-MM-DD> happened|move|cancel [--to YYYY-MM-DD] [--to-time HH:MM]
 
-  stages: applied, assessment, interview, offer, hired, rejected, withdrawn,
+  kinds:  appointment (default), deadline, reply (when an answer is expected)
+  stages: contacted (first event: the company wrote first), applied, assessment, interview, offer, hired, rejected, withdrawn,
           interaction (any contact: postponed, follow-up), reopened (only right after a closing event)
 `;
 
@@ -150,6 +187,8 @@ async function main() {
     case "list": return cmdList();
     case "status": return cmdStatus(rest);
     case "track": return cmdTrack(rest);
+    case "schedule": return cmdSchedule(rest);
+    case "resolve": return cmdResolve(rest);
     default:
       console.log(USAGE);
       if (command !== undefined && command !== "help") process.exitCode = 1;
